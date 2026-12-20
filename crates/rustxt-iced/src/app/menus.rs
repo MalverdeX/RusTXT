@@ -33,63 +33,72 @@ impl App {
         let doc = self.doc();
         let entries = match menu {
             Menu::File => vec![
-                ("New tab", "Ctrl+N", Message::New),
-                ("Open…", "Ctrl+O", Message::Open),
-                ("Recently closed", "", Message::Submenu(Some(Menu::Recent))),
+                ("Nueva pestaña", "Ctrl+N", Message::New),
+                ("Abrir…", "Ctrl+O", Message::Open),
+                (
+                    "Cerradas recientemente",
+                    "",
+                    Message::Submenu(Some(Menu::Recent)),
+                ),
                 ("", "", Message::CloseMenu),
-                ("Save", "Ctrl+S", Message::Save(false)),
-                ("Save as…", "Shift+Ctrl+S", Message::Save(true)),
-                ("Save all", "Ctrl+Alt+S", Message::SaveAll),
+                ("Guardar", "Ctrl+S", Message::Save(false)),
+                ("Guardar como…", "Shift+Ctrl+S", Message::Save(true)),
+                ("Guardar todo", "Ctrl+Alt+S", Message::SaveAll),
                 ("", "", Message::CloseMenu),
-                ("Print…", "Ctrl+P", Message::Print),
+                ("Imprimir…", "Ctrl+P", Message::Print),
                 ("", "", Message::CloseMenu),
-                ("Close tab", "Ctrl+W", Message::Close(self.active)),
-                ("Discard changes and close", "", Message::Discard),
-                ("Reopen closed tab", "Shift+Ctrl+T", Message::ReopenLast),
+                ("Cerrar pestaña", "Ctrl+W", Message::Close(self.active)),
+                ("Cerrar otras pestañas", "", Message::CloseOthers),
+                ("Descartar cambios y cerrar", "", Message::Discard),
+                (
+                    "Reabrir pestaña cerrada",
+                    "Shift+Ctrl+T",
+                    Message::ReopenLast,
+                ),
                 ("", "", Message::CloseMenu),
-                ("Exit", "Shift+Ctrl+W", Message::Quit),
+                ("Salir", "Shift+Ctrl+W", Message::Quit),
             ],
             Menu::Edit => vec![
-                ("Undo", "Ctrl+Z", Message::Undo(false)),
-                ("Redo", "Ctrl+Y", Message::Undo(true)),
+                ("Deshacer", "Ctrl+Z", Message::Undo(false)),
+                ("Rehacer", "Ctrl+Y", Message::Undo(true)),
                 ("", "", Message::CloseMenu),
-                ("Cut", "Ctrl+X", Message::Copy(true)),
-                ("Copy", "Ctrl+C", Message::Copy(false)),
-                ("Paste", "Ctrl+V", Message::Paste),
-                ("Delete", "Delete", Message::Delete),
+                ("Cortar", "Ctrl+X", Message::Copy(true)),
+                ("Copiar", "Ctrl+C", Message::Copy(false)),
+                ("Pegar", "Ctrl+V", Message::Paste),
+                ("Supr", "Supr", Message::Delete),
                 ("", "", Message::CloseMenu),
-                ("Find…", "Ctrl+F", Message::Find(false)),
-                ("Find next", "F3", Message::FindNext(false)),
-                ("Find previous", "Shift+F3", Message::FindNext(true)),
-                ("Replace…", "Ctrl+H", Message::Find(true)),
-                ("Go to…", "Ctrl+G", Message::GoTo),
+                ("Buscar…", "Ctrl+F", Message::Find(false)),
+                ("Buscar siguiente", "F3", Message::FindNext(false)),
+                ("Buscar anterior", "Shift+F3", Message::FindNext(true)),
+                ("Reemplazar…", "Ctrl+H", Message::Find(true)),
+                ("Ir a…", "Ctrl+G", Message::GoTo),
                 ("", "", Message::CloseMenu),
-                ("Select all", "Ctrl+A", Message::SelectAll),
-                ("Time/Date", "F5", Message::Date),
+                ("Seleccionar todo", "Ctrl+A", Message::SelectAll),
+                ("Fecha y hora", "F5", Message::Date),
             ],
             Menu::View => vec![
                 ("Zoom", "", Message::Submenu(Some(Menu::Zoom))),
                 ("", "", Message::CloseMenu),
                 (
-                    "Status bar",
+                    "Barra de estado",
                     "",
                     Message::Status(!self.config.window.status_bar),
                 ),
                 (
-                    "Word wrap",
+                    "Ajuste de línea",
                     "",
                     Message::Wrap(!self.config.editor.word_wrap),
                 ),
             ],
             Menu::Settings => vec![
-                ("Settings…", "Ctrl+,", Message::Settings),
+                ("Ajustes…", "Ctrl+,", Message::Settings),
                 ("", "", Message::CloseMenu),
-                ("About RusTXT", "", Message::About),
+                ("Acerca de RusTXT", "", Message::About),
             ],
             Menu::Zoom => vec![
-                ("Zoom in", "Ctrl++", Message::ZoomBy(10)),
-                ("Zoom out", "Ctrl+-", Message::ZoomBy(-10)),
-                ("Restore default zoom", "Ctrl+0", Message::Zoom(100)),
+                ("Acercar", "Ctrl++", Message::ZoomBy(10)),
+                ("Alejar", "Ctrl+-", Message::ZoomBy(-10)),
+                ("Restablecer zoom", "Ctrl+0", Message::Zoom(100)),
             ],
             Menu::Recent => self
                 .closed
@@ -187,15 +196,15 @@ impl App {
             items = items.push(item);
         }
         if menu == Menu::Recent && self.closed.is_empty() {
-            items = items.push(text("No recently closed tabs").size(UI));
+            items = items.push(text("No hay pestañas cerradas recientemente").size(UI));
         }
         container(items)
             .padding(6)
             .width(match menu {
-                Menu::File => 264,
-                Menu::Edit => 204,
-                Menu::View => 136,
-                Menu::Settings => 212,
+                Menu::File => 310,
+                Menu::Edit => 250,
+                Menu::View => 205,
+                Menu::Settings => 225,
                 _ => 300,
             })
             .style(move |theme| {

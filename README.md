@@ -1,3 +1,5 @@
+> **Versión personalizada de MalverdeX:** esta copia incorpora una interfaz en español y otros cambios. Consulta [la guía de esta adaptación](README-MalverdeX.md). El proyecto original es [tsubaie/RusTXT](https://github.com/tsubaie/RusTXT) y conserva su licencia y atribución.
+
 <p align="center"><img src="data/icons/com.tsubaie.rustxt.png" alt="RusTXT" width="180"></p>
 
 # RusTXT

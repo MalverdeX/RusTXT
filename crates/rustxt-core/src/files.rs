@@ -26,10 +26,10 @@ pub fn content_fingerprint(bytes: &[u8]) -> String {
 pub fn disk_fingerprint(path: &Path) -> Result<String, String> {
     read_regular_file(path)
         .map(|bytes| content_fingerprint(&bytes))
-        .map_err(|reason| format!("Could not inspect file: {reason}"))
+        .map_err(|reason| format!("No se pudo examinar el archivo: {reason}"))
 }
 
-/// Read a user-supplied path, refusing anything that is not a regular file
+/// Read a user-supplied path, refusing anything that no es un archivo normal
 /// of a sensible size. Directories, FIFOs, devices and sockets would hang
 /// the editor or yield nothing usable, and a huge file would exhaust memory.
 /// The error is the reason alone, for callers to prefix.
@@ -37,13 +37,13 @@ fn read_regular_file(path: &Path) -> Result<Vec<u8>, String> {
     let metadata = fs::metadata(path).map_err(|error| error.to_string())?;
     let kind = metadata.file_type();
     if kind.is_dir() {
-        return Err(format!("{} is a directory", path.display()));
+        return Err(format!("{} es una carpeta", path.display()));
     }
     if !kind.is_file() {
-        return Err(format!("{} is not a regular file", path.display()));
+        return Err(format!("{} no es un archivo normal", path.display()));
     }
     if metadata.len() > MAX_FILE_BYTES {
-        return Err(format!("{} is larger than 64 MiB", path.display()));
+        return Err(format!("{} supera los 64 MiB", path.display()));
     }
     fs::read(path).map_err(|error| error.to_string())
 }
@@ -84,9 +84,10 @@ pub fn encode(content: &str, line_ending: LineEnding) -> String {
 
 pub fn read_document(path: &str) -> Result<DocumentState, String> {
     let bytes = read_regular_file(Path::new(path))
-        .map_err(|reason| format!("Could not open file: {reason}"))?;
+        .map_err(|reason| format!("No se pudo abrir el archivo: {reason}"))?;
     let disk_fingerprint = Some(content_fingerprint(&bytes));
-    let raw = String::from_utf8(bytes).map_err(|error| format!("Could not open file: {error}"))?;
+    let raw = String::from_utf8(bytes)
+        .map_err(|error| format!("No se pudo abrir el archivo: {error}"))?;
     Ok(DocumentState {
         id: uuid::Uuid::new_v4().to_string(),
         title: title_for(Path::new(path)),
@@ -128,6 +129,10 @@ pub fn refresh_from_disk(documents: &mut Vec<DocumentState>) -> Vec<String> {
     let mut problems = Vec::new();
     documents.retain_mut(|document| {
         if document.dirty {
+            if document.file_path.as_deref().is_some_and(path_is_missing) {
+                document.file_path = None;
+                document.disk_fingerprint = None;
+            }
             return true;
         }
         let Some(path) = document.file_path.as_deref() else {
@@ -147,17 +152,22 @@ pub fn refresh_from_disk(documents: &mut Vec<DocumentState>) -> Vec<String> {
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound);
                 let title = &document.title;
                 if gone && document.content.is_empty() {
-                    problems.push(format!("{title} is no longer on disk and was closed."));
                     return false;
+                }
+                if gone {
+                    document.file_path = None;
+                    document.disk_fingerprint = None;
+                    document.dirty = true;
+                    return true;
                 }
                 if document.content.is_empty() {
                     problems.push(format!(
-                        "{title} could not be read, so its tab is empty for now: {reason}"
+                        "No se pudo leer {title}; su pestaña está vacía por ahora: {reason}"
                     ));
                 } else {
                     document.dirty = true;
                     problems.push(format!(
-                        "{title} could not be read; showing its last recovered text: {reason}"
+                        "No se pudo leer {title}; se muestra el último texto recuperado: {reason}"
                     ));
                 }
                 true
@@ -165,6 +175,11 @@ pub fn refresh_from_disk(documents: &mut Vec<DocumentState>) -> Vec<String> {
         }
     });
     problems
+}
+
+/// Treat only a definite missing path as deleted, never an access error.
+pub fn path_is_missing(path: &str) -> bool {
+    matches!(fs::symlink_metadata(path), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
 }
 
 /// Write through a temporary file in the same directory, then rename it over
@@ -179,12 +194,12 @@ pub fn atomic_save(path: &Path, content: &[u8]) -> Result<(), String> {
         .unwrap_or_else(|| Path::new("."));
     let existing_permissions = fs::metadata(&target).ok().map(|meta| meta.permissions());
     // Replacing through a rename only needs a writable directory, which would
-    // silently overwrite a read-only file. Honour the file's own permissions.
+    // silently overwrite a solo lectura file. Honour the file's own permissions.
     if existing_permissions.is_some() {
         if let Err(error) = fs::OpenOptions::new().write(true).open(&target) {
             if error.kind() == std::io::ErrorKind::PermissionDenied {
                 return Err(format!(
-                    "{} is read-only; make it writable or use Save As",
+                    "{} es de solo lectura; habilita la escritura o usa Guardar como",
                     target.display()
                 ));
             }
@@ -254,7 +269,7 @@ mod tests {
         fs::write(&path, b"keep").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
         let error = atomic_save(&path, b"replaced").unwrap_err();
-        assert!(error.contains("read-only"), "{error}");
+        assert!(error.contains("solo lectura"), "{error}");
         assert_eq!(fs::read(&path).unwrap(), b"keep");
     }
 
@@ -403,8 +418,11 @@ mod tests {
     fn read_document_rejects_directories() {
         let dir = tempfile::tempdir().unwrap();
         let error = read_document(dir.path().to_str().unwrap()).unwrap_err();
-        assert!(error.starts_with("Could not open file: "), "{error}");
-        assert!(error.ends_with("is a directory"), "{error}");
+        assert!(
+            error.starts_with("No se pudo abrir el archivo: "),
+            "{error}"
+        );
+        assert!(error.ends_with("es una carpeta"), "{error}");
     }
 
     #[cfg(unix)]
@@ -412,14 +430,14 @@ mod tests {
     fn read_document_rejects_devices_and_sockets() {
         let error = read_document("/dev/null").unwrap_err();
         assert!(
-            error.ends_with("/dev/null is not a regular file"),
+            error.ends_with("/dev/null no es un archivo normal"),
             "{error}"
         );
         let dir = tempfile::tempdir().unwrap();
         let socket = dir.path().join("editor.sock");
         let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
         let error = read_document(socket.to_str().unwrap()).unwrap_err();
-        assert!(error.ends_with("is not a regular file"), "{error}");
+        assert!(error.ends_with("no es un archivo normal"), "{error}");
         assert!(disk_fingerprint(&socket).is_err());
     }
 
@@ -433,7 +451,7 @@ mod tests {
             .set_len(MAX_FILE_BYTES + 1)
             .unwrap();
         let error = read_document(huge.to_str().unwrap()).unwrap_err();
-        assert!(error.ends_with("is larger than 64 MiB"), "{error}");
+        assert!(error.ends_with("supera los 64 MiB"), "{error}");
         let limit = dir.path().join("limit.txt");
         fs::File::create(&limit)
             .unwrap()
@@ -477,7 +495,7 @@ mod tests {
             problems[0].contains("huge.txt") && problems[0].contains("64 MiB"),
             "{problems:?}"
         );
-        assert!(problems[1].contains("is a directory"), "{problems:?}");
+        assert!(problems[1].contains("es una carpeta"), "{problems:?}");
     }
 
     #[test]
@@ -512,18 +530,9 @@ mod tests {
             3,
             "a missing file with no stored text is dropped"
         );
-        assert_eq!(
-            problems.len(),
-            2,
-            "both missing files are reported: {problems:?}"
-        );
         assert!(
-            problems[0].starts_with("gone.txt could not be read"),
-            "{problems:?}"
-        );
-        assert!(
-            problems[1].starts_with("gone-too.txt is no longer on disk"),
-            "{problems:?}"
+            problems.is_empty(),
+            "missing files do not raise alerts: {problems:?}"
         );
         assert_eq!(docs[0].content, "on disk");
         assert_eq!(
@@ -535,5 +544,23 @@ mod tests {
             "missing file leaves the snapshot marked unsaved"
         );
         assert_eq!(docs[2].content, "snapshot");
+        assert_eq!(docs[2].file_path, None);
+    }
+
+    #[test]
+    fn missing_dirty_file_becomes_a_recoverable_unlinked_draft() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("deleted.txt");
+        let mut doc = DocumentState::untitled(std::iter::empty(), LineEnding::Lf);
+        doc.file_path = Some(path.to_string_lossy().into_owned());
+        doc.content = "unsaved text".into();
+        doc.dirty = true;
+        doc.disk_fingerprint = Some("old".into());
+        let mut docs = vec![doc];
+        assert!(refresh_from_disk(&mut docs).is_empty());
+        assert_eq!(docs[0].content, "unsaved text");
+        assert!(docs[0].dirty);
+        assert_eq!(docs[0].file_path, None);
+        assert_eq!(docs[0].disk_fingerprint, None);
     }
 }

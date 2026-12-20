@@ -66,6 +66,9 @@ pub struct EditorConfig {
     /// font. Only one family is used; glyphs it lacks come from system
     /// fallback fonts.
     pub font: String,
+    /// Optional display-only editor colors, stored as hexadecimal RGB strings.
+    pub text_color: Option<String>,
+    pub background_color: Option<String>,
 }
 
 impl Default for EditorConfig {
@@ -73,6 +76,8 @@ impl Default for EditorConfig {
         Self {
             word_wrap: true,
             font: String::new(),
+            text_color: None,
+            background_color: None,
         }
     }
 }
@@ -236,7 +241,7 @@ pub fn load(paths: &Paths) -> Loaded {
             Err(error) => Loaded {
                 config: Config::default(),
                 error: Some(format!(
-                    "{} could not be parsed: {}",
+                    "No se pudo interpretar {}: {}",
                     path.display(),
                     error.message()
                 )),
@@ -352,7 +357,7 @@ pub fn resolve_theme(requested: &str, paths: &Paths) -> ResolvedTheme {
             if !is_theme_name(name) {
                 return ResolvedTheme::fallback(
                     name,
-                    format!("Theme \"{name}\" could not be loaded: not a valid theme name"),
+                    format!("No se pudo cargar el tema \"{name}\": el nombre no es válido"),
                 );
             }
             let path = paths.themes_dir().join(format!("{name}.toml"));
@@ -366,7 +371,7 @@ pub fn resolve_theme(requested: &str, paths: &Paths) -> ResolvedTheme {
                 },
                 Err(error) => ResolvedTheme::fallback(
                     name,
-                    format!("Theme \"{name}\" could not be loaded: {error}"),
+                    format!("No se pudo cargar el tema \"{name}\": {error}"),
                 ),
             }
         }
@@ -401,9 +406,10 @@ fn omarchy_theme(requested: &str, paths: &Paths) -> ResolvedTheme {
             palette: Some(palette),
             note: None,
         },
-        Err(error) => {
-            ResolvedTheme::fallback(requested, format!("Omarchy theme unavailable: {error}"))
-        }
+        Err(error) => ResolvedTheme::fallback(
+            requested,
+            format!("El tema de Omarchy no está disponible: {error}"),
+        ),
     }
 }
 
@@ -413,7 +419,7 @@ fn read_palette(path: &Path) -> Result<Palette, String> {
     if palette.valid() {
         Ok(palette)
     } else {
-        Err("a theme needs mode (\"dark\" or \"light\"), background and foreground".into())
+        Err("Un tema necesita mode (\"dark\" o \"light\"), background y foreground".into())
     }
 }
 
@@ -423,9 +429,9 @@ pub fn palette_from_omarchy_colors(text: &str) -> Result<Palette, String> {
     let get = |key: &str| table.get(key).and_then(|v| v.as_str()).map(str::to_string);
     let palette = Palette {
         mode: get("mode").unwrap_or_else(|| "dark".into()),
-        background: get("background").ok_or("colors.toml has no background")?,
+        background: get("background").ok_or("colors.toml no tiene color de fondo")?,
         chrome: get("dark_background"),
-        foreground: get("foreground").ok_or("colors.toml has no foreground")?,
+        foreground: get("foreground").ok_or("colors.toml no tiene color de texto")?,
         muted: get("dark_foreground").or_else(|| get("muted")),
         accent: get("accent").or_else(|| get("blue")),
         selection: get("selection"),
@@ -435,7 +441,7 @@ pub fn palette_from_omarchy_colors(text: &str) -> Result<Palette, String> {
     if palette.valid() {
         Ok(palette)
     } else {
-        Err("colors.toml is missing mode, background or foreground".into())
+        Err("A colors.toml le falta mode, background o foreground".into())
     }
 }
 
@@ -529,7 +535,7 @@ blue = "#89b4fa"
         fs::write(paths.config_file(), "appearance = [").unwrap();
         let loaded = load(&paths);
         assert_eq!(loaded.config, Config::default());
-        assert!(loaded.error.unwrap().contains("could not be parsed"));
+        assert!(loaded.error.unwrap().contains("No se pudo interpretar"));
     }
 
     #[test]
@@ -617,7 +623,7 @@ blue = "#89b4fa"
             assert_eq!(resolved.source, "fallback", "{name:?} was accepted");
             assert!(resolved.palette.is_none(), "{name:?} loaded a palette");
             assert!(
-                resolved.note.unwrap().contains("could not be loaded"),
+                resolved.note.unwrap().contains("No se pudo cargar"),
                 "{name:?}"
             );
         }

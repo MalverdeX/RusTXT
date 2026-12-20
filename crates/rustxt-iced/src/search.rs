@@ -108,7 +108,7 @@ impl Search {
             })
             .ok();
     }
-    /// Count label for the find bar: "3 of 12", "12", "No results" or "10 000+".
+    /// Count label for the find bar: "3 of 12", "12", "Sin resultados" or "10 000+".
     pub fn count_label(&self) -> String {
         if self.error.is_some() {
             return "!".into();
@@ -117,7 +117,7 @@ impl Search {
             return String::new();
         }
         if self.matches.is_empty() {
-            return "No results".into();
+            return "Sin resultados".into();
         }
         let total = if self.truncated {
             format!("{}+", group_thousands(MAX_MATCHES))
@@ -125,7 +125,7 @@ impl Search {
             group_thousands(self.matches.len())
         };
         match self.current {
-            Some(index) => format!("{} of {total}", index + 1),
+            Some(index) => format!("{} de {total}", index + 1),
             None => total,
         }
     }
@@ -258,13 +258,13 @@ mod tests {
         assert_eq!(search.count_label(), "10 000+");
         search.locate(&(2..3));
         assert_eq!(search.current, Some(2));
-        assert_eq!(search.count_label(), "3 of 10 000+");
+        assert_eq!(search.count_label(), "3 de 10 000+");
         search.refresh("x x x");
         search.locate(&(1..2));
         assert_eq!(search.current, None);
         assert_eq!(search.count_label(), "3");
         search.locate(&(4..5));
-        assert_eq!(search.count_label(), "3 of 3");
+        assert_eq!(search.count_label(), "3 de 3");
         search.query.clear();
         search.refresh("x");
         assert_eq!(search.count_label(), "");

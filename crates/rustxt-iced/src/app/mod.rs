@@ -60,7 +60,7 @@ pub fn run() -> iced::Result {
         Err(error) => {
             eprintln!("RusTXT: {error}");
             rfd::MessageDialog::new()
-                .set_title("RusTXT could not start")
+                .set_title("No se pudo iniciar RusTXT")
                 .set_description(&error)
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -72,7 +72,7 @@ pub fn run() -> iced::Result {
         Err(error) => {
             eprintln!("RusTXT: {error}");
             rfd::MessageDialog::new()
-                .set_title("RusTXT could not start")
+                .set_title("No se pudo iniciar RusTXT")
                 .set_description(&error)
                 .set_level(rfd::MessageLevel::Error)
                 .show();
@@ -105,6 +105,12 @@ pub fn run() -> iced::Result {
     .window(window::Settings {
         size: initial_size,
         min_size: Some(iced::Size::new(540.0, 360.0)),
+        icon: window::icon::from_rgba(
+            include_bytes!("../../../../data/icons/rustxt-window.rgba").to_vec(),
+            64,
+            64,
+        )
+        .ok(),
         decorations,
         exit_on_close_request: false,
         ..Default::default()
@@ -131,6 +137,7 @@ pub struct App {
     menu: Option<Menu>,
     submenu: Option<Menu>,
     settings_open: bool,
+    shortcut_platform: String,
     font_picker: bool,
     font_filter: String,
     /// Family names paired with their lowercase form for filtering.
@@ -194,13 +201,29 @@ impl App {
                 ))
             })
             .unwrap_or(iced::Size::new(1000.0, 700.0));
+        // Restore only drafts. Saved tabs become recently closed, rather than
+        // accumulating on every launch. Old snapshots with text are preserved.
+        session.documents.retain_mut(|doc| {
+            if doc.dirty || (doc.file_path.is_none() && !doc.content.is_empty()) {
+                return true;
+            }
+            if doc.file_path.as_deref().is_some_and(files::path_is_missing)
+                && !doc.content.is_empty()
+            {
+                doc.file_path = None;
+                doc.disk_fingerprint = None;
+                doc.dirty = true;
+                return true;
+            }
+            false
+        });
         let mut notices = files::refresh_from_disk(&mut session.documents);
         if let Some(moved) = storage.recovered_from() {
             notices.insert(
                 0,
                 format!(
-                    "The recovery database could not be opened and was replaced. \
-                     The old file was kept as {} in case anything can be salvaged from it.",
+                    "No se pudo abrir la base de recuperación y se creó una nueva. \
+                     La anterior se conservó en {} por si fuera posible recuperar su contenido.",
                     moved.display()
                 ),
             );
@@ -234,6 +257,12 @@ impl App {
             menu: None,
             submenu: None,
             settings_open: false,
+            shortcut_platform: if cfg!(target_os = "macos") {
+                "macOS"
+            } else {
+                "Windows / Linux"
+            }
+            .into(),
             font_picker: false,
             font_filter: String::new(),
             font_families: Vec::new(),
@@ -289,7 +318,7 @@ impl App {
                 format!(
                     "{}{} — RusTXT",
                     if d.state.dirty { "*" } else { "" },
-                    d.state.title
+                    display_title(d)
                 )
             })
             .unwrap_or_else(|| "RusTXT".into())
@@ -400,6 +429,7 @@ impl App {
             | Message::SavePicked(..)
             | Message::Select(_)
             | Message::Close(_)
+            | Message::CloseOthers
             | Message::Quit
             | Message::ReopenLast
             | Message::Reopen(_)
@@ -425,6 +455,10 @@ impl App {
             | Message::ChooseFont
             | Message::FontFilter(_)
             | Message::FontChosen(_)
+            | Message::FontSizeBy(_)
+            | Message::TextColor(_)
+            | Message::BackgroundColor(_)
+            | Message::ShortcutPlatform(_)
             | Message::ResetFont
             | Message::ApplyFont
             | Message::Zoom(_)
@@ -450,6 +484,17 @@ impl App {
             | Message::OpenLink(_) => self.update_dialogs(message),
         }
     }
+}
+
+fn display_title(doc: &Document) -> std::borrow::Cow<'_, str> {
+    if doc.state.file_path.is_none() {
+        if let Some(number) = doc.state.title.strip_prefix("Untitled ") {
+            if number.parse::<u32>().is_ok() {
+                return format!("Sin título {number}").into();
+            }
+        }
+    }
+    doc.state.title.as_str().into()
 }
 
 /// Tick quickly while anything is waiting to be written or restored;

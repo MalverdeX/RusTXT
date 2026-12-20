@@ -609,7 +609,7 @@ fn prune_closed(connection: &Connection) -> Result<(), String> {
     // Blankness is judged on the first characters only, so a huge note is
     // never loaded just to be pruned; one longer than that is simply kept.
     let blank = format!(
-        "is_open = 0 AND file_path IS NULL AND length(content) <= {PREVIEW_FETCH}
+        "is_open = 0 AND dirty = 0 AND file_path IS NULL AND length(content) <= {PREVIEW_FETCH}
             AND trim(substr(content, 1, {PREVIEW_FETCH}), ' \t\r\n') = ''"
     );
     let surplus = "is_open = 0 AND dirty = 0 AND id NOT IN (
@@ -636,6 +636,20 @@ fn prune_closed(connection: &Connection) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_whitespace_only_draft_does_not_discard_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(&dir.path().join("session.db")).unwrap();
+        let mut draft = DocumentState::untitled(std::iter::empty(), LineEnding::Lf);
+        draft.content = "  \n".into();
+        draft.dirty = true;
+        storage.save_snapshot(&draft).unwrap();
+        storage.close_document(&draft.id, false).unwrap();
+        let restored = storage.reopen_document(&draft.id).unwrap().unwrap();
+        assert_eq!(restored.content, "  \n");
+        assert!(restored.dirty);
+    }
 
     fn document(id: &str, position: i64) -> DocumentState {
         DocumentState {
@@ -806,6 +820,7 @@ mod tests {
         let (_dir, mut storage) = storage();
         let mut blank = document("blank", 0);
         blank.content = "  \n".into();
+        blank.dirty = false;
         storage.save_snapshot(&blank).unwrap();
         storage.set_state("iced-history:blank", "x").unwrap();
         for index in 0..(MAX_CLOSED + 1) {
@@ -954,6 +969,7 @@ mod tests {
         let (_dir, storage) = storage();
         let mut blank = document("blank", 0);
         blank.content = " \n\t\n".into();
+        blank.dirty = false;
         storage.save_snapshot(&blank).unwrap();
         storage.save_snapshot(&document("kept", 1)).unwrap();
         storage.close_document("blank", false).unwrap();

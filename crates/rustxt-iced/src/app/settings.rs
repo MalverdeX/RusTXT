@@ -151,6 +151,31 @@ impl App {
                     .unwrap_or(DEFAULT_FONT_SIZE);
                 self.font_draft = format!("{value} {size}");
             }
+            Message::FontSizeBy(delta) => {
+                let (family, pixels) = parse_font(&self.config.editor.font);
+                let size = ((pixels * 3.0 / 4.0).round() as i32 + delta).clamp(6, 72);
+                let family = if family.is_empty() {
+                    if self.system_monospace.is_empty() {
+                        "Consolas"
+                    } else {
+                        &self.system_monospace
+                    }
+                } else {
+                    family
+                };
+                self.config.editor.font = format!("{family} {size}");
+                self.font_draft = self.config.editor.font.clone();
+                return self.save_settings();
+            }
+            Message::TextColor(value) => {
+                self.config.editor.text_color = (!value.is_empty()).then_some(value);
+                return self.save_settings();
+            }
+            Message::BackgroundColor(value) => {
+                self.config.editor.background_color = (!value.is_empty()).then_some(value);
+                return self.save_settings();
+            }
+            Message::ShortcutPlatform(value) => self.shortcut_platform = value,
             Message::ResetFont => {
                 self.font_draft.clear();
                 self.config.editor.font.clear();
@@ -212,13 +237,13 @@ impl App {
         let choice = |value: &str| Choice {
             value: value.to_owned(),
             label: match value {
-                "auto" => "Automatic",
-                "system" => "System",
-                "light" => "Light",
-                "dark" => "Dark",
+                "auto" => "Automático",
+                "system" => "Sistema",
+                "light" => "Claro",
+                "dark" => "Oscuro",
                 "omarchy" => "Omarchy",
-                "show" => "Always show",
-                "hide" => "Always hide",
+                "show" => "Mostrar siempre",
+                "hide" => "Ocultar siempre",
                 _ => value,
             }
             .to_owned(),
@@ -243,12 +268,12 @@ impl App {
         let theme_choice = |value: &str| {
             let mut result = choice(value);
             result.label = match value {
-                "auto" if self.paths.omarchy_available() => "Automatic (Omarchy theme)".into(),
-                "auto" => "Automatic (system setting)".into(),
-                "system" => "Use system setting".into(),
-                "omarchy" => "Follow Omarchy theme".into(),
+                "auto" if self.paths.omarchy_available() => "Automático (tema de Omarchy)".into(),
+                "auto" => "Automático (ajuste del sistema)".into(),
+                "system" => "Usar ajuste del sistema".into(),
+                "omarchy" => "Seguir el tema de Omarchy".into(),
                 "light" | "dark" => result.label,
-                _ => format!("Custom: {value}"),
+                _ => format!("Personalizado: {value}"),
             };
             result
         };
@@ -257,9 +282,9 @@ impl App {
             column![
                 setting(
                     colors,
-                    "App theme",
+                    "Tema de la aplicación",
                     if self.config.appearance.theme == "auto" && self.paths.omarchy_available() {
-                        "Following the active Omarchy theme".into()
+                        "Siguiendo el tema activo de Omarchy".into()
                     } else {
                         String::new()
                     },
@@ -280,11 +305,11 @@ impl App {
                 separator(),
                 setting(
                     colors,
-                    "Window title bar",
+                    "Barra de título de la ventana",
                     if desktop::running_on_tiling_compositor() {
-                        "Automatic hides it here because a tiling compositor is running".into()
+                        "Automático la oculta al usar un gestor de ventanas en mosaico".into()
                     } else {
-                        "Automatic follows your desktop".into()
+                        "Automático sigue la configuración del escritorio".into()
                     },
                     pick_list(
                         [choice("auto"), choice("show"), choice("hide")],
@@ -337,7 +362,7 @@ impl App {
                     style
                 })
                 .on_press(Message::ChooseFont),
-            button(text("System font").size(UI).font(bold_font()))
+            button(text("Fuente del sistema").size(UI).font(bold_font()))
                 .padding([8, 10])
                 .style(flat)
                 .on_press_maybe(
@@ -346,90 +371,275 @@ impl App {
         ]
         .spacing(12)
         .align_y(iced::Center);
+        let font_size = (parse_font(&self.config.editor.font).1 * 3.0 / 4.0).round() as u32;
+        let size_control = row![
+            button(container(icon(Icon::Minus)).center(Fill))
+                .width(30)
+                .height(30)
+                .padding(0)
+                .style(round)
+                .on_press(Message::FontSizeBy(-1)),
+            text(format!("{font_size} pt"))
+                .size(UI)
+                .width(50)
+                .align_x(iced::Center),
+            button(container(icon(Icon::Plus)).center(Fill))
+                .width(30)
+                .height(30)
+                .padding(0)
+                .style(round)
+                .on_press(Message::FontSizeBy(1)),
+        ]
+        .spacing(6)
+        .align_y(iced::Center);
+        let color_choices = [
+            ("", "Según el tema"),
+            ("#FFFFFF", "Blanco"),
+            ("#D8DEE9", "Gris claro"),
+            ("#9AA4B2", "Gris"),
+            ("#16181A", "Carbón"),
+            ("#000000", "Negro"),
+            ("#4ABDF0", "Azul"),
+            ("#A8D5BA", "Verde suave"),
+            ("#F2D6A2", "Arena"),
+            ("#F5F0E6", "Crema"),
+            ("#19283A", "Azul oscuro"),
+        ];
+        let color_choice = |value: &str| Choice {
+            value: value.to_owned(),
+            label: color_choices
+                .iter()
+                .find(|(color, _)| *color == value)
+                .map(|(_, label)| *label)
+                .unwrap_or(value)
+                .to_owned(),
+        };
+        let color_options: Vec<Choice> = color_choices
+            .iter()
+            .map(|(value, _)| color_choice(value))
+            .collect();
         let toggle_style = |theme: &Theme, status| {
             let mut style = toggler::default(theme, status);
             style.foreground = iced::Color::WHITE.into();
             style
         };
         let text_settings = settings_group(
-                colors,
-                column![
-                    setting(
-                        colors,
-                        "Zoom",
-                        "Percent. Also Ctrl + mouse wheel, Ctrl + plus and Ctrl + minus".into(),
-                        zoom.into()
-                    ),
-                    separator(),
-                    setting(
-                        colors,
-                        "Font",
-                        if self.config.editor.font.is_empty() { "Following the system monospace font, with Noto Naskh Arabic for Arabic text.".into() } else { "Paired with Noto Naskh Arabic for Arabic text. Set one family and a size in config.toml, e.g. \"JetBrains Mono 12\".".into() },
-                        font.into()
-                    ),
-                    separator(),
-                    setting(
-                        colors,
-                        "Word wrap",
-                        "Wrap long lines to the window width".into(),
-                        toggler(self.config.editor.word_wrap)
-                            .size(24)
-                            .style(toggle_style)
-                            .on_toggle(Message::Wrap)
-                            .into()
-                    ),
-                    separator(),
-                    setting(
-                        colors,
-                        "Status bar",
-                        "Line and column, character count, zoom, line endings and encoding".into(),
-                        toggler(self.config.window.status_bar)
-                            .size(24)
-                            .style(toggle_style)
-                            .on_toggle(Message::Status)
-                            .into()
+            colors,
+            column![
+                setting(
+                    colors,
+                    "Zoom",
+                    "Porcentaje. También Ctrl + rueda del ratón, Ctrl + más y Ctrl + menos".into(),
+                    zoom.into()
+                ),
+                separator(),
+                setting(
+                    colors,
+                    "Fuente",
+                    "La fuente se aplica a todo el editor; no modifica el archivo.".into(),
+                    font.into()
+                ),
+                separator(),
+                setting(
+                    colors,
+                    "Tamaño de fuente",
+                    "En puntos, independiente del zoom.".into(),
+                    size_control.into()
+                ),
+                separator(),
+                setting(
+                    colors,
+                    "Color del texto",
+                    "Solo afecta a la visualización.".into(),
+                    pick_list(
+                        color_options.clone(),
+                        Some(color_choice(
+                            self.config.editor.text_color.as_deref().unwrap_or("")
+                        )),
+                        |choice: Choice| Message::TextColor(choice.value)
                     )
-                ]
-                .into(),
-            );
+                    .text_size(UI)
+                    .width(150)
+                    .padding(4)
+                    .style(pick_style)
+                    .into()
+                ),
+                separator(),
+                setting(
+                    colors,
+                    "Color de fondo",
+                    "Solo afecta al área de edición.".into(),
+                    pick_list(
+                        color_options,
+                        Some(color_choice(
+                            self.config.editor.background_color.as_deref().unwrap_or("")
+                        )),
+                        |choice: Choice| Message::BackgroundColor(choice.value)
+                    )
+                    .text_size(UI)
+                    .width(150)
+                    .padding(4)
+                    .style(pick_style)
+                    .into()
+                ),
+                separator(),
+                setting(
+                    colors,
+                    "Ajuste de línea",
+                    "Ajustar las líneas largas al ancho de la ventana".into(),
+                    toggler(self.config.editor.word_wrap)
+                        .size(24)
+                        .style(toggle_style)
+                        .on_toggle(Message::Wrap)
+                        .into()
+                ),
+                separator(),
+                setting(
+                    colors,
+                    "Barra de estado",
+                    "Línea y columna, caracteres, zoom, saltos de línea y codificación".into(),
+                    toggler(self.config.window.status_bar)
+                        .size(24)
+                        .style(toggle_style)
+                        .on_toggle(Message::Status)
+                        .into()
+                )
+            ]
+            .into(),
+        );
         let paths = settings_group(
-                colors,
-                column![
-                    setting(
-                        colors,
-                        "Settings",
-                        self.paths.config_file().display().to_string(),
-                        space::horizontal().width(0).into()
+            colors,
+            column![
+                setting(
+                    colors,
+                    "Ajustes",
+                    self.paths.config_file().display().to_string(),
+                    space::horizontal().width(0).into()
+                ),
+                separator(),
+                setting(
+                    colors,
+                    "Temas personalizados",
+                    format!(
+                        "{}/  — Archivos TOML con modo, fondo, texto y colores opcionales",
+                        self.paths.themes_dir().display()
                     ),
-                    separator(),
-                    setting(
+                    space::horizontal().width(0).into()
+                )
+            ]
+            .into(),
+        );
+        let shortcut_rows = [
+            ("Nueva pestaña", "Ctrl+N o Ctrl+T", "Cmd+N o Cmd+T"),
+            ("Abrir", "Ctrl+O", "Cmd+O"),
+            ("Guardar", "Ctrl+S", "Cmd+S"),
+            ("Guardar como", "Ctrl+Shift+S", "Cmd+Shift+S"),
+            ("Guardar todo", "Ctrl+Alt+S", "Cmd+Option+S"),
+            ("Imprimir", "Ctrl+P", "Cmd+P"),
+            ("Cerrar pestaña", "Ctrl+W", "Cmd+W"),
+            ("Reabrir pestaña cerrada", "Ctrl+Shift+T", "Cmd+Shift+T"),
+            ("Salir", "Ctrl+Q o Ctrl+Shift+W", "Cmd+Q o Cmd+Shift+W"),
+            ("Deshacer", "Ctrl+Z", "Cmd+Z"),
+            ("Rehacer", "Ctrl+Y o Ctrl+Shift+Z", "Cmd+Y o Cmd+Shift+Z"),
+            (
+                "Cortar / copiar / pegar",
+                "Ctrl+X / Ctrl+C / Ctrl+V",
+                "Cmd+X / Cmd+C / Cmd+V",
+            ),
+            ("Seleccionar todo", "Ctrl+A", "Cmd+A"),
+            ("Buscar", "Ctrl+F", "Cmd+F"),
+            ("Reemplazar", "Ctrl+H", "Cmd+H"),
+            (
+                "Buscar siguiente / anterior",
+                "F3 / Shift+F3",
+                "F3 / Shift+F3",
+            ),
+            ("Ir a línea", "Ctrl+G", "Cmd+G"),
+            ("Insertar fecha y hora", "F5", "F5"),
+            (
+                "Aumentar zoom",
+                "Ctrl++ o Ctrl+=; Ctrl+rueda",
+                "Cmd++ o Cmd+=; Cmd+rueda",
+            ),
+            ("Reducir zoom", "Ctrl+-", "Cmd+-"),
+            ("Restablecer zoom", "Ctrl+0", "Cmd+0"),
+            (
+                "Pestaña siguiente / anterior",
+                "Ctrl+Tab / Ctrl+Shift+Tab",
+                "Ctrl+Tab / Ctrl+Shift+Tab",
+            ),
+            ("Ajustes", "Ctrl+,", "Cmd+,"),
+            (
+                "Menús Archivo / Editar / Ver / Ajustes",
+                "Alt+F / Alt+E / Alt+V / Alt+S",
+                "Option+F / Option+E / Option+V / Option+S",
+            ),
+            ("Abrir menú Archivo", "F10", "F10"),
+        ];
+        let shortcut_list =
+            shortcut_rows
+                .into_iter()
+                .fold(column![], |list, (action, windows, mac)| {
+                    list.push(setting(
                         colors,
-                        "Custom themes",
-                        format!("{}/  — TOML files with mode, background, foreground and optional accent, muted, selection, border, chrome, menu", self.paths.themes_dir().display()),
-                        space::horizontal().width(0).into()
-                    )
-                ]
-                .into(),
-            );
-        let contents = column![
-            text("Appearance").size(UI).font(bold_font()),
+                        action,
+                        String::new(),
+                        text(if self.shortcut_platform == "macOS" {
+                            mac
+                        } else {
+                            windows
+                        })
+                        .size(CAPTION)
+                        .into(),
+                    ))
+                    .push(separator())
+                });
+        let shortcut_selector = pick_list(
+            vec!["Windows / Linux".to_owned(), "macOS".to_owned()],
+            Some(self.shortcut_platform.clone()),
+            Message::ShortcutPlatform,
+        )
+        .text_size(UI)
+        .width(170)
+        .padding(4)
+        .style(pick_style);
+        let shortcuts = settings_group(
+            colors,
+            column![
+                setting(
+                    colors,
+                    "Sistema",
+                    "Elige el equipo para ver sus atajos.".into(),
+                    shortcut_selector.into()
+                ),
+                separator(),
+                shortcut_list
+            ]
+            .into(),
+        );
+        let contents =
+            column![
+            text("Apariencia").size(UI).font(bold_font()),
             appearance,
             space::vertical().height(12),
-            text("Text").size(UI).font(bold_font()),
+            text("Texto").size(UI).font(bold_font()),
             text_settings,
             space::vertical().height(12),
-            text("Configuration files").size(UI).font(bold_font()),
-            text("Edits made to these files, and Omarchy theme changes, apply immediately.")
+            text("Atajos de teclado").size(UI).font(bold_font()),
+            shortcuts,
+            space::vertical().height(12),
+            text("Archivos de configuración").size(UI).font(bold_font()),
+            text("Los cambios en estos archivos y en el tema de Omarchy se aplican inmediatamente.")
                 .size(UI)
                 .style(move |theme| text::Style {
                     color: Some(colors.get(theme).foreground.scale_alpha(0.55))
                 }),
             paths
         ]
-        .spacing(12);
+            .spacing(12);
         let header = row![
             space::horizontal().width(30),
-            text("Settings")
+            text("Ajustes")
                 .size(UI)
                 .font(bold_font())
                 .width(Fill)
@@ -488,20 +698,20 @@ impl App {
             container(
                 column![
                     row![
-                        button("Cancel").style(flat).on_press(Message::Dismiss),
-                        text("Select Font")
+                        button("Cancelar").style(flat).on_press(Message::Dismiss),
+                        text("Elegir fuente")
                             .font(bold_font())
                             .width(Fill)
                             .align_x(iced::Center),
-                        button("Select").on_press(Message::ApplyFont)
+                        button("Seleccionar").on_press(Message::ApplyFont)
                     ]
                     .align_y(iced::Center),
-                    text_input("Search fonts", &self.font_filter)
+                    text_input("Buscar fuentes", &self.font_filter)
                         .style(input_style)
                         .padding(10)
                         .on_input(Message::FontFilter),
                     scrollable(families).height(Fill),
-                    text_input("Font family and size", &self.font_draft)
+                    text_input("Familia y tamaño de fuente", &self.font_draft)
                         .style(input_style)
                         .padding(10)
                         .on_input(Message::Font)

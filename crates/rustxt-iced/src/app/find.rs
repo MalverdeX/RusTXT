@@ -115,9 +115,9 @@ impl App {
         let count_width = count.chars().count() as f32 * CAPTION * 0.65;
         let option = |label, value, message| {
             let description = match label {
-                "Aa" => "Match case: distinguish uppercase and lowercase",
-                "ab" => "Match whole words only",
-                _ => "Use regular expressions",
+                "Aa" => "Distinguir mayúsculas y minúsculas",
+                "ab" => "Buscar solo palabras completas",
+                _ => "Usar expresiones regulares",
             };
             hint(
                 button(
@@ -139,11 +139,11 @@ impl App {
         };
         let tool = |kind, message| {
             let description = match &message {
-                Message::ToggleReplace if self.replace_open => "Hide replacement controls",
-                Message::ToggleReplace => "Show replacement controls (Ctrl+H)",
-                Message::FindNext(true) => "Find previous match (Shift+F3)",
-                Message::FindNext(false) => "Find next match (F3)",
-                _ => "Close Find and Replace (Esc)",
+                Message::ToggleReplace if self.replace_open => "Ocultar opciones de reemplazo",
+                Message::ToggleReplace => "Mostrar opciones de reemplazo (Ctrl+H)",
+                Message::FindNext(true) => "Buscar coincidencia anterior (Shift+F3)",
+                Message::FindNext(false) => "Buscar coincidencia siguiente (F3)",
+                _ => "Cerrar búsqueda y reemplazo (Esc)",
             };
             hint(
                 button(container(icon(kind)).center(Fill))
@@ -156,7 +156,7 @@ impl App {
                 colors,
             )
         };
-        let field = text_input("Find", &self.search.query)
+        let field = text_input("Buscar", &self.search.query)
             .id(FIND)
             .on_input(Message::Query)
             .on_submit(Message::FindNext(false))
@@ -181,7 +181,7 @@ impl App {
                         .padding(0)
                         .style(flat)
                         .on_press(Message::Query(String::new())),
-                    "Clear search",
+                    "Limpiar búsqueda",
                     colors,
                 ))
                 .align_right(Fill)
@@ -233,7 +233,7 @@ impl App {
             find = find.push(
                 row![
                     space::horizontal().width(30),
-                    text_input("Replace with", &self.search.replacement)
+                    text_input("Reemplazar por", &self.search.replacement)
                         .id(REPLACE)
                         .on_input(Message::Replacement)
                         .on_submit(Message::Replace)
@@ -241,21 +241,21 @@ impl App {
                         .padding([6, 8])
                         .style(input_style),
                     hint(
-                        button(text("Replace").font(bold_font()))
+                        button(text("Reemplazar").font(bold_font()))
                             .height(34)
                             .padding([6, 16])
                             .style(raised)
                             .on_press(Message::Replace),
-                        "Replace current match and find the next",
+                        "Reemplazar esta coincidencia y buscar la siguiente",
                         colors
                     ),
                     hint(
-                        button(text("Replace all").font(bold_font()))
+                        button(text("Reemplazar todo").font(bold_font()))
                             .height(34)
                             .padding([6, 16])
                             .style(raised)
                             .on_press(Message::ReplaceAll),
-                        "Replace all matches in this document",
+                        "Reemplazar todas las coincidencias de este documento",
                         colors
                     )
                 ]

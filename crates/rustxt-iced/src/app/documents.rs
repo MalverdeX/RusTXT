@@ -112,7 +112,10 @@ impl App {
             .is_some_and(|p| files::same_file(std::path::Path::new(p), &path))
             && files::changed_on_disk(&state, &path)?
         {
-            return Err("This file changed on disk. Use Save As to preserve both versions.".into());
+            return Err(
+                "Este archivo cambió en el disco. Usa Guardar como para conservar ambas versiones."
+                    .into(),
+            );
         }
         if self.docs.iter().enumerate().any(|(i, d)| {
             i != index
@@ -121,7 +124,7 @@ impl App {
                     .as_ref()
                     .is_some_and(|p| files::same_file(std::path::Path::new(p), &path))
         }) {
-            return Err("This file is already open in another tab.".into());
+            return Err("Este archivo ya está abierto en otra pestaña.".into());
         }
         files::save_document(&mut state, &path)?;
         self.docs[index].mark_saved(state);
@@ -138,13 +141,13 @@ impl App {
                 return Task::none();
             }
         }
-        let name = doc.state.title.clone();
+        let name = super::display_title(doc).into_owned();
         window::oldest().and_then(move |window_id| {
             let id = id.clone();
             let name = name.clone();
             window::run(window_id, move |window| {
                 let dialog = rfd::AsyncFileDialog::new()
-                    .set_title("Save as")
+                    .set_title("Guardar como")
                     .set_file_name(name)
                     .set_parent(&window);
                 async move {
@@ -177,9 +180,9 @@ impl App {
                     Err(error) => {
                         if self.last_error.as_ref() != Some(&error) {
                             self.report(Err(format!(
-                                "Your drafts could not be stored: {error}. Editing continues, \
-                                 but changes are not recoverable until storing works again; \
-                                 save important text to a file."
+                                "No se pudieron guardar los borradores: {error}. Puedes seguir editando, \
+                                 pero no se podrán recuperar los cambios hasta resolver el problema. \
+                                 Guarda el texto importante en un archivo."
                             )));
                             self.last_error = Some(error);
                         }
@@ -206,6 +209,47 @@ impl App {
                     return Task::none();
                 }
                 self.last_inbox_poll = Instant::now();
+                // Detach unsaved buffers before closing clean missing files. A
+                // failed snapshot prevents removal and is reported to the user.
+                let mut missing_clean = Vec::new();
+                let mut detached = false;
+                for doc in &mut self.docs {
+                    if doc
+                        .state
+                        .file_path
+                        .as_deref()
+                        .is_some_and(files::path_is_missing)
+                    {
+                        if doc.state.dirty {
+                            doc.state.file_path = None;
+                            doc.state.disk_fingerprint = None;
+                            doc.content_dirty = true;
+                            detached = true;
+                        } else {
+                            missing_clean.push(doc.state.id.clone());
+                        }
+                    }
+                }
+                if detached || !missing_clean.is_empty() {
+                    if let Err(error) = self.persist() {
+                        self.report(Err(error));
+                        return Task::none();
+                    }
+                    let active_id = self.docs.get(self.active).map(|doc| doc.state.id.clone());
+                    self.docs
+                        .retain(|doc| !missing_clean.contains(&doc.state.id));
+                    if self.docs.is_empty() {
+                        self.new_document();
+                    } else {
+                        self.active = active_id
+                            .as_ref()
+                            .and_then(|id| self.docs.iter().position(|doc| &doc.state.id == id))
+                            .unwrap_or_else(|| self.active.min(self.docs.len() - 1));
+                    }
+                    let result = self.persist();
+                    self.report(result);
+                    self.refresh_search();
+                }
                 match self.instance.receive() {
                     Ok(messages) if !messages.is_empty() => {
                         for paths in messages {
@@ -233,7 +277,7 @@ impl App {
                 return window::oldest().and_then(|id| {
                     window::run(id, |window| {
                         let dialog = rfd::AsyncFileDialog::new()
-                            .set_title("Open text files")
+                            .set_title("Abrir archivos de texto")
                             .set_parent(&window);
                         async move {
                             Message::Opened(dialog.pick_files().await.map(|files| {
@@ -338,6 +382,28 @@ impl App {
                 self.refresh_search();
                 return operation::focus(EDITOR);
             }
+            Message::CloseOthers => {
+                self.menu = None;
+                if let Err(error) = self.persist() {
+                    self.error = Some(error);
+                    return Task::none();
+                }
+                // Updating the layout closes the other tabs without discarding
+                // their snapshots, including unsaved drafts.
+                let keep = self.docs[self.active].state.id.clone();
+                if let Err(error) = self
+                    .storage
+                    .update_layout(std::slice::from_ref(&keep), &keep)
+                {
+                    self.error = Some(error);
+                    return Task::none();
+                }
+                self.docs.retain(|doc| doc.state.id == keep);
+                self.active = 0;
+                self.closed = self.storage.closed_documents().unwrap_or_default();
+                self.refresh_search();
+                return operation::focus(EDITOR);
+            }
             Message::Quit => {
                 if self.quit_pending {
                     return iced::exit();
@@ -347,9 +413,9 @@ impl App {
                     Err(error) => {
                         self.quit_pending = true;
                         self.error = Some(format!(
-                            "{error}\n\nYour unsaved drafts could not be stored, so they may \
-                             not be recovered next time. Save them to files first, or choose \
-                             Exit again to quit anyway."
+                            "{error}\n\nNo se pudieron guardar los borradores y podrían no \
+                             recuperarse la próxima vez. Guárdalos primero en archivos o elige \
+                             salir de todos modos."
                         ));
                     }
                 }

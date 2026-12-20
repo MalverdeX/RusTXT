@@ -1,4 +1,4 @@
-//! RusTXT's existing GTK visual language, expressed with Iced styles.
+//! RusTXT's understated desktop visual language, expressed with Iced styles.
 use iced::{
     widget::{button, container, text_input},
     Background, Border, Color, Shadow, Theme, Vector,
@@ -59,7 +59,7 @@ impl Colors {
     pub fn new(theme: &Theme, palette: Option<&Palette>) -> Self {
         let dark = theme.palette().background.r < 0.5;
         let base = if dark {
-            Color::from_rgb8(30, 30, 30)
+            Color::from_rgb8(22, 24, 26)
         } else {
             Color::WHITE
         };
@@ -80,7 +80,7 @@ impl Colors {
             if palette.is_some() {
                 blend(background, Color::BLACK, if dark { 0.18 } else { 0.05 })
             } else if dark {
-                Color::from_rgb8(36, 36, 36)
+                Color::from_rgb8(29, 32, 35)
             } else {
                 Color::from_rgb8(250, 250, 250)
             },
@@ -91,7 +91,11 @@ impl Colors {
             chrome,
             menu: parse(
                 palette.and_then(|p| p.menu.as_deref()),
-                blend(background, foreground, 0.08),
+                if dark && palette.is_none() {
+                    Color::from_rgb8(35, 38, 41)
+                } else {
+                    blend(background, foreground, 0.08)
+                },
             ),
             muted: parse(
                 palette.and_then(|p| p.muted.as_deref()),
@@ -106,7 +110,7 @@ impl Colors {
                 blend(background, theme.palette().primary, 0.35),
             ),
             control: blend(background, foreground, 0.16),
-            tab: blend(chrome, foreground, if dark { 0.09 } else { 0.08 }),
+            tab: blend(chrome, foreground, if dark { 0.065 } else { 0.08 }),
         }
     }
     pub fn bar(self) -> container::Style {

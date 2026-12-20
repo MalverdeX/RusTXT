@@ -1,6 +1,6 @@
 //! The top-level view: tab bar, menu bar, editor, status bar and dialogs.
 
-use super::{menus::shortcut, App, Menu, Message, CAPTION, EDITOR, UI};
+use super::{display_title, menus::shortcut, App, Menu, Message, CAPTION, EDITOR, UI};
 use crate::{
     document,
     icons::{icon, Icon},
@@ -75,69 +75,118 @@ impl App {
     }
     pub(super) fn view(&self) -> Element<'_, Message> {
         if self.docs.is_empty() {
-            return container(text("Closing…")).into();
+            return container(text("Cerrando…")).into();
         }
         let colors = self.colors();
         let flat = move |theme: &Theme, status| colors.get(theme).flat(status, false);
         let menus = [
-            ("File", Menu::File),
-            ("Edit", Menu::Edit),
-            ("View", Menu::View),
-            ("Settings", Menu::Settings),
+            ("Archivo", Menu::File),
+            ("Editar", Menu::Edit),
+            ("Ver", Menu::View),
+            ("Ajustes", Menu::Settings),
         ]
         .into_iter()
         .fold(row![].spacing(0), |menus, (label, menu)| {
             let selected = self.menu == Some(menu);
             menus.push(
                 button(text(label).size(UI))
+                    .width(match menu {
+                        Menu::File => 72,
+                        Menu::Edit => 66,
+                        Menu::View => 48,
+                        _ => 72,
+                    })
                     .padding([5, 10])
                     .on_press(Message::Menu(menu))
                     .style(move |theme, status| colors.get(theme).flat(status, selected)),
             )
         });
-        let menus = container(menus)
-            .padding([0, 4])
-            .width(Fill)
-            .height(31)
-            .style(move |theme| colors.get(theme).bar());
+        let toolbar_button = |kind, action, label| {
+            hint(
+                button(container(icon(kind)).center(Fill))
+                    .width(32)
+                    .height(28)
+                    .padding(0)
+                    .style(flat)
+                    .on_press(action),
+                label,
+                colors,
+            )
+        };
+        let menus = container(
+            row![
+                menus,
+                space::horizontal(),
+                toolbar_button(Icon::Open, Message::Open, "Abrir archivo · Ctrl+O"),
+                toolbar_button(Icon::Save, Message::Save(false), "Guardar · Ctrl+S"),
+                toolbar_button(Icon::Search, Message::Find(false), "Buscar · Ctrl+F"),
+            ]
+            .align_y(iced::Center)
+            .spacing(2),
+        )
+        .padding([0, 8])
+        .width(Fill)
+        .height(31)
+        .style(move |theme| colors.get(theme).bar());
         let tabs = self
             .docs
             .iter()
             .enumerate()
             .fold(row![].spacing(4), |tabs, (index, doc)| {
                 let selected = index == self.active;
-                let dot = container(space::horizontal().width(14).height(14)).style(move |theme| {
+                let dot = container(space::horizontal().width(6).height(6)).style(move |_theme| {
                     container::Style {
-                        background: doc.state.dirty.then(|| colors.get(theme).foreground.into()),
+                        background: doc
+                            .state
+                            .dirty
+                            .then(|| iced::Color::from_rgb8(62, 190, 245).into()),
                         border: iced::Border {
-                            radius: 7.0.into(),
+                            radius: 3.0.into(),
                             ..Default::default()
                         },
                         ..Default::default()
                     }
                 });
-                let title: String = doc.state.title.chars().take(23).collect();
-                let title = if title.len() < doc.state.title.len() {
+                let detached = doc.state.file_path.is_none()
+                    && doc.state.dirty
+                    && !doc.state.title.starts_with("Untitled ");
+                let title_limit = if detached { 9 } else { 19 };
+                let visible_title = display_title(doc);
+                let title: String = visible_title.chars().take(title_limit).collect();
+                let title = if visible_title.chars().count() > title_limit {
                     format!("{title}…")
+                } else {
+                    title
+                };
+                let title = if detached {
+                    format!("{title} · sin ruta")
                 } else {
                     title
                 };
                 let base = button(
                     row![
-                        dot,
+                        icon(Icon::Document).style(move |theme: &Theme, _| {
+                            iced::widget::svg::Style {
+                                color: Some(if selected {
+                                    iced::Color::from_rgb8(62, 190, 245)
+                                } else {
+                                    colors.get(theme).muted
+                                }),
+                            }
+                        }),
                         text(title)
                             .size(UI)
                             .width(Fill)
-                            .align_x(iced::Center)
                             .wrapping(text::Wrapping::None),
-                        space::horizontal().width(22)
+                        dot,
+                        space::horizontal().width(20)
                     ]
                     .height(Fill)
                     .align_y(iced::Center)
                     .spacing(8),
                 )
                 .padding([0, 10])
-                .width(216)
+                .width(196)
                 .height(34)
                 .on_press(Message::Select(index))
                 .style(move |theme, status| colors.get(theme).flat(status, selected));
@@ -159,7 +208,15 @@ impl App {
                 };
                 tabs.push(hint(
                     widget::mouse_area(tab).on_middle_press(Message::Close(index)),
-                    &doc.state.title,
+                    if detached {
+                        "Archivo movido o eliminado; usa Guardar como para conservar los cambios"
+                    } else if doc.state.file_path.is_none()
+                        && doc.state.title.starts_with("Untitled ")
+                    {
+                        "Documento sin título"
+                    } else {
+                        &doc.state.title
+                    },
                     colors,
                 ))
             });
@@ -191,14 +248,26 @@ impl App {
         .width(Fill)
         .style(move |theme| colors.get(theme).bar());
         let doc = self.doc();
+        let editor_background = self
+            .config
+            .editor
+            .background_color
+            .as_deref()
+            .and_then(|value| value.parse::<iced::Color>().ok());
+        let editor_foreground = self
+            .config
+            .editor
+            .text_color
+            .as_deref()
+            .and_then(|value| value.parse::<iced::Color>().ok());
         let editor = text_editor(&doc.content)
             .id(EDITOR)
             .height(Fill)
             .padding(iced::Padding {
-                top: 8.0,
-                right: 12.0,
+                top: 18.0,
+                right: 20.0,
                 bottom: 24.0,
-                left: 12.0,
+                left: 20.0,
             })
             .font(self.editor_font)
             .size(self.editor_size * self.config.appearance.zoom as f32 / 100.0)
@@ -212,8 +281,8 @@ impl App {
                 let colors = colors.get(theme);
                 let mut style = text_editor::default(theme, status);
                 style.border = iced::Border::default();
-                style.background = colors.background.into();
-                style.value = colors.foreground;
+                style.background = editor_background.unwrap_or(colors.background).into();
+                style.value = editor_foreground.unwrap_or(colors.foreground);
                 style.selection = colors.selection;
                 style
             })
@@ -242,7 +311,7 @@ impl App {
                     ..Default::default()
                 })
         };
-        let mut body = column![tabs, separator(), menus, editor];
+        let mut body = column![tabs, separator(), menus, separator(), editor];
         if self.config.window.status_bar {
             let cursor = doc.content.cursor().position;
             let column = doc
@@ -265,10 +334,11 @@ impl App {
             body = body.push(separator()).push(
                 container(
                     row![
-                        text(format!("Ln {}, Col {}", cursor.line + 1, column + 1)).size(CAPTION),
+                        text(format!("Lín. {}, Col. {}", cursor.line + 1, column + 1))
+                            .size(CAPTION),
                         space::horizontal(),
                         divider(),
-                        text(format!("{} characters", doc.char_count())).size(CAPTION),
+                        text(format!("{} caracteres", doc.char_count())).size(CAPTION),
                         divider(),
                         text(format!("{}%", self.config.appearance.zoom)).size(CAPTION),
                         divider(),
@@ -292,10 +362,10 @@ impl App {
         }
         let base: Element<'_, Message> = container(body).height(Fill).width(Fill).into();
         if let Some(error) = &self.error {
-            let mut actions = row![button("Close").on_press(Message::Dismiss)].spacing(12);
+            let mut actions = row![button("Cerrar").on_press(Message::Dismiss)].spacing(12);
             if self.quit_pending {
                 actions = actions.push(
-                    button("Exit anyway")
+                    button("Salir de todos modos")
                         .on_press(Message::Quit)
                         .style(button::danger),
                 );
@@ -304,7 +374,7 @@ impl App {
                 base,
                 colors,
                 column![
-                    text("Could not complete the action").size(20),
+                    text("No se pudo completar la acción").size(20),
                     text(error),
                     actions
                 ]
@@ -316,11 +386,13 @@ impl App {
                 base,
                 colors,
                 column![
-                    text("Discard this tab permanently?").size(20),
-                    text("Its recovery copy will be deleted. This cannot be undone."),
+                    text("¿Descartar esta pestaña permanentemente?").size(20),
+                    text(
+                        "Se eliminará su copia de recuperación. Esta acción no se puede deshacer."
+                    ),
                     row![
-                        button("Cancel").on_press(Message::Dismiss),
-                        button("Discard")
+                        button("Cancelar").on_press(Message::Dismiss),
+                        button("Descartar")
                             .on_press(Message::ConfirmDiscard(id.clone()))
                             .style(button::danger)
                     ]
@@ -334,14 +406,14 @@ impl App {
                 base,
                 colors,
                 column![
-                    text("Go to line").size(20),
-                    text_input("Line number", &self.go_line)
+                    text("Ir a la línea").size(20),
+                    text_input("Número de línea", &self.go_line)
                         .id("go-line")
                         .on_input(Message::GoLine)
                         .on_submit(Message::Go),
                     row![
-                        button("Cancel").on_press(Message::Dismiss),
-                        button("Go").on_press(Message::Go)
+                        button("Cancelar").on_press(Message::Dismiss),
+                        button("Ir").on_press(Message::Go)
                     ]
                     .spacing(12)
                 ]
@@ -372,24 +444,24 @@ impl App {
                 colors,
                 column![
                     text("RusTXT").size(30),
-                    text(format!("Version {VERSION}")),
-                    text("A dead simple, recoverable plain text editor."),
-                    text("Built with Rust and Iced. MIT license."),
-                    button("View latest release").on_press(Message::OpenLink(format!(
+                    text(format!("Versión {VERSION}")),
+                    text("Un editor sencillo de texto plano con recuperación."),
+                    text("Creado con Rust e Iced. Licencia MIT."),
+                    button("Ver la última versión").on_press(Message::OpenLink(format!(
                         "{}/releases/latest",
                         rustxt_core::update::REPOSITORY
                     ))),
-                    button("Close").on_press(Message::Dismiss)
+                    button("Cerrar").on_press(Message::Dismiss)
                 ]
                 .spacing(16),
             );
         }
         if let Some(menu) = self.menu {
             let left = match menu {
-                Menu::File => 4.0,
-                Menu::Edit => 50.0,
-                Menu::View => 97.0,
-                _ => 151.0,
+                Menu::File => 8.0,
+                Menu::Edit => 80.0,
+                Menu::View => 146.0,
+                _ => 194.0,
             };
             let mut layers = widget::stack![
                 base,
@@ -406,8 +478,8 @@ impl App {
             ];
             if let Some(submenu) = self.submenu {
                 let (x, y) = match submenu {
-                    Menu::Recent => (left + 262.0, 149.0),
-                    _ => (left + 134.0, 79.0),
+                    Menu::Recent => (left + 308.0, 149.0),
+                    _ => (left + 203.0, 79.0),
                 };
                 layers = layers.push(container(widget::opaque(self.menu_panel(submenu))).padding(
                     iced::Padding {
